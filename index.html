@@ -545,6 +545,42 @@
     }
     if (cam.grid) Array.prototype.forEach.call(cam.grid.querySelectorAll('video'), function(v){ if (v.srcObject) { try { var p = v.play(); if (p && p.catch) p.catch(function(){}); } catch(x){} } });
   });
+  /* 파일 저장·공유 도우미 */
+  function saveData(data, name){ var dl = document.createElement('a'); dl.href = data; dl.download = String(name || '파일').replace(/[\\\/]/g, ' ').slice(0, 100); document.body.appendChild(dl); dl.click(); dl.parentNode.removeChild(dl); }
+  var shareBox = null;
+  function hideShareBox(){ if (shareBox) { shareBox.parentNode.removeChild(shareBox); shareBox = null; } }
+  function showShareBox(go, name){
+    hideShareBox();
+    var d = document.createElement('div');
+    d.setAttribute('style', 'position:fixed;left:0;right:0;bottom:0;z-index:2147483000;background:#fff;border-top-left-radius:22px;border-top-right-radius:22px;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding:18px 18px calc(18px + env(safe-area-inset-bottom));font-family:inherit;text-align:center');
+    d.innerHTML = '<p style="margin:0 0 4px;font-weight:800;font-size:16px;color:#4A2A4A">📄 PDF가 준비됐어요</p><p style="margin:0 0 14px;font-size:13px;color:#8A7088;word-break:break-all"></p>'
+      + '<button type="button" style="display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;background:#FEE500;color:#191919;cursor:pointer">카카오톡 등으로 보내기</button>'
+      + '<button type="button" style="display:block;width:100%;border:0;background:none;padding:12px;margin-top:4px;font-size:14px;color:#8A7088;cursor:pointer">닫기</button>';
+    d.querySelectorAll('p')[1].textContent = name;
+    var bs = d.querySelectorAll('button');
+    bs[0].onclick = function(){ go(true); };
+    bs[1].onclick = hideShareBox;
+    document.body.appendChild(d); shareBox = d;
+  }
+  function shareFile(e){
+    var src = e.source, org = e.origin, data = e.data.data;
+    var reply = function(r){ try { src.postMessage({studylab: 'shareres', r: r}, org); } catch(x){} };
+    var name = String(e.data.name || '파일.pdf').replace(/[\\\/]/g, ' ').slice(0, 100), title = String(e.data.title || ''), file;
+    try { var b = atob(data.split(',')[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); file = new File([u], name, {type: 'application/pdf'}); } catch(x){ return reply('fail'); }
+    var can = false; try { can = !!(navigator.share && navigator.canShare && navigator.canShare({files: [file]})); } catch(x){}
+    if (!can) { try { saveData(data, name); } catch(x){} return reply('saved'); }
+    var go = function(fromBtn){
+      navigator.share({files: [file], title: title}).then(function(){ hideShareBox(); reply('ok'); }, function(err){
+        if (err && err.name === 'AbortError') { hideShareBox(); return reply('cancel'); }
+        if (!fromBtn) { showShareBox(go, name); return reply('tap'); }
+        hideShareBox(); try { saveData(data, name); } catch(x){} reply('saved');
+      });
+    };
+    /* 앱에서 누른 뒤 시간이 지났거나(아이폰 등) 바로 공유 창을 못 띄우면, 이 화면 아래에 '보내기' 버튼을 한 번 더 보여 줌 */
+    var act = navigator.userActivation;
+    if (act && !act.isActive) { showShareBox(go, name); return reply('tap'); }
+    go(false);
+  }
   function openEmbedded(){
     document.documentElement.className = 'embed';
     var ok = false, f = document.createElement('iframe');
@@ -567,9 +603,11 @@
       /* 캠스터디 카메라 켜기·끄기 */
       if (k === 'cam') camCmd(e);
       /* 앱이 만든 파일(엑셀 등) 저장: 구글 화면 안에서는 다운로드가 막힐 수 있어서 런처가 대신 저장 */
-      if (k === 'download' && typeof e.data.data === 'string' && /^data:application\/vnd\.openxmlformats/.test(e.data.data)) {
-        try { var dl = document.createElement('a'); dl.href = e.data.data; dl.download = String(e.data.name || '파일.xlsx').replace(/[\\\/]/g, ' ').slice(0, 100); document.body.appendChild(dl); dl.click(); dl.parentNode.removeChild(dl); e.source.postMessage({studylab: 'dlok'}, e.origin); } catch(x){}
+      if (k === 'download' && typeof e.data.data === 'string' && /^data:application\/(vnd\.openxmlformats|pdf|hwp\+zip)/.test(e.data.data)) {
+        try { saveData(e.data.data, e.data.name); e.source.postMessage({studylab: 'dlok'}, e.origin); } catch(x){}
       }
+      /* 결석 신고서 PDF 공유 (카카오톡 등): 휴대폰의 공유 창을 띄움 */
+      if (k === 'share' && typeof e.data.data === 'string' && /^data:application\/pdf;base64,/.test(e.data.data)) shareFile(e);
     });
     document.body.appendChild(f);
     /* 아이폰은 처음 열 때 오래 걸릴 수 있어서, 구글 주소로 넘기지 않고 계속 기다림 (넘기면 구글 안내 문구가 보임) */
