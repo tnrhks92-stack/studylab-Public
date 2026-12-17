@@ -580,7 +580,7 @@
       if (k === 'ready') {
         if (!ok) { ok = true; document.getElementById('loading').style.display = 'none'; document.getElementById('slow').hidden = true; }
         var me = null, tc = null; try { me = JSON.parse(localStorage.getItem('sl_me') || 'null'); tc = JSON.parse(localStorage.getItem('sl_teacher') || 'null'); } catch(x){}
-        try { e.source.postMessage({studylab: 'creds', me: me, teacher: tc}, e.origin); } catch(x){}
+        try { e.source.postMessage({studylab: 'creds', me: me, teacher: tc, caps: ['share', 'dl2']}, e.origin); } catch(x){}
       }
       /* 자동 로그인 정보: 이 휴대폰에만 저장돼요 */
       if (k === 'save' && e.data.me) { try { localStorage.setItem('sl_me', JSON.stringify({no: String(e.data.me.no), pin: String(e.data.me.pin)})); } catch(x){} }

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>스터디 랩 · 파일 보내기</title>
+<link rel="icon" type="image/png" href="스터디랩_홈화면런처/favicon.png">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#FFE3EF,#F3E3FF 55%,#E3E8FF);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color:#4A2A4A;padding:20px}
+  .card{width:100%;max-width:380px;background:#fff;border-radius:24px;padding:24px 20px;box-shadow:0 10px 30px rgba(74,42,74,.15);text-align:center}
+  h1{font-size:19px;margin:6px 0 6px}
+  .ico{font-size:40px}
+  .nm{font-size:13px;color:#8A7088;word-break:break-all;margin:0 0 18px}
+  button,a.btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;cursor:pointer;text-decoration:none;font-family:inherit;margin-top:10px}
+  .kakao{background:#FEE500;color:#191919}
+  .save{background:#4A2A4A;color:#fff}
+  .close{background:none;color:#8A7088;font-weight:600;font-size:14px}
+  .msg{font-size:13.5px;line-height:1.6;margin:14px 0 0;color:#6E5470}
+  .msg b{color:#FF5FA2}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="ico">📄</div>
+  <h1 id="title">파일을 받는 중이에요…</h1>
+  <p class="nm" id="name">앱에서 PDF를 보내고 있어요. 잠시만 기다려 주세요.</p>
+  <button class="kakao" id="share" hidden>💬 카카오톡으로 보내기</button>
+  <a class="btn save" id="save" hidden>PDF로 저장</a>
+  <p class="msg" id="msg" hidden></p>
+  <button class="close" id="close">닫고 앱으로 돌아가기</button>
+</div>
+<script>
+  /* 스터디 랩 앱이 만든 PDF를 받아, 이 창(구글 화면 밖)에서 휴대폰 공유 창을 띄워요. 파일은 이 휴대폰 안에서만 오가요. */
+  var file = null, url = '';
+  function $(id){ return document.getElementById(id); }
+  function show(m){ var p = $('msg'); p.innerHTML = m; p.hidden = false; }
+  function canShare(f){ try { return !!(navigator.share && navigator.canShare && navigator.canShare({files: [f]})); } catch(e){ return false; } }
+  window.addEventListener('message', function(e){
+    if (!/\.googleusercontent\.com$/.test(e.origin) || !e.data || e.data.studylab !== 'sharefile') return;
+    try { e.source.postMessage({studylab: 'sharegot'}, e.origin); } catch(x){}
+    if (file) return;
+    var d = String(e.data.data || '');
+    if (!/^data:application\/pdf;base64,/.test(d)) return;
+    var name = String(e.data.name || '파일.pdf').replace(/[\\\/]/g, ' ').slice(0, 100);
+    try {
+      var b = atob(d.split(',')[1]), u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      file = new File([u], name, {type: 'application/pdf'});
+      url = URL.createObjectURL(file);
+    } catch(x){ show('파일을 읽지 못했어요. 앱으로 돌아가 다시 눌러 주세요.'); return; }
+    $('title').textContent = String(e.data.title || '파일이 준비됐어요');
+    $('name').textContent = name;
+    $('save').href = url; $('save').download = name; $('save').hidden = false;
+    if (canShare(file)) {
+      $('share').hidden = false;
+      show('<b>카카오톡으로 보내기</b> → 카카오톡 → <b>나와의 채팅</b>을 고르면 컴퓨터 카카오톡에서 바로 열어 인쇄할 수 있어요.');
+    } else {
+      var ua = navigator.userAgent;
+      if (/KAKAOTALK|NAVER\(inapp|; wv\)|FBAN|Instagram|Line\//i.test(ua)) show('지금 창은 카카오톡 등 <b>다른 앱 안의 브라우저</b>라서 공유 창이 열리지 않아요.<br>아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요. 크롬이나 사파리에서 앱을 열면 바로 보낼 수 있어요.');
+      else show('이 기기(브라우저)에서는 공유 창이 열리지 않아요.<br>아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.');
+    }
+  });
+  $('share').addEventListener('click', function(){
+    if (!file) return;
+    navigator.share({files: [file], title: $('title').textContent}).then(function(){
+      show('보냈어요! 이 창은 닫아도 돼요.');
+    }, function(err){
+      if (err && err.name === 'AbortError') return;
+      show('공유 창을 열지 못했어요. 아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.');
+    });
+  });
+  $('close').addEventListener('click', function(){ window.close(); setTimeout(function(){ show('창이 닫히지 않으면 이 탭을 직접 닫고 앱으로 돌아가 주세요.'); }, 300); });
+  setTimeout(function(){ if (!file) show('파일이 오지 않았어요. 이 창을 닫고 앱에서 <b>카카오톡으로 보내기</b>를 다시 눌러 주세요.'); }, 15000);
+  try { if (window.opener) window.opener.postMessage({studylab: 'shareready'}, '*'); } catch(x){}
+</script>
+</body>
+</html>
