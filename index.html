@@ -562,31 +562,46 @@
     bs[1].onclick = hideShareBox;
     document.body.appendChild(d); shareBox = d;
   }
+  function dataFile(data, name, type){ var b = atob(String(data).split(',')[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new File([u], name, {type: type}); }
+  function canShareFile(f){ try { return !!(f && navigator.share && navigator.canShare && navigator.canShare({files: [f]})); } catch(x){ return false; } }
+  /* 보낼 파일 고르기: 보통은 PDF, 삼성 인터넷처럼 PDF 공유가 안 되는 브라우저는 같은 모양의 사진(JPG) */
+  function pickShare(pdf, img){
+    var samsung = /SamsungBrowser/i.test(navigator.userAgent);
+    var order = samsung ? [img, pdf] : [pdf, img];
+    for (var i = 0; i < order.length; i++) if (canShareFile(order[i])) return order[i];
+    return null;
+  }
   function shareFile(e){
     var src = e.source, org = e.origin, data = e.data.data;
     var reply = function(r){ try { src.postMessage({studylab: 'shareres', r: r}, org); } catch(x){} };
-    var name = String(e.data.name || '파일.pdf').replace(/[\\\/]/g, ' ').slice(0, 100), title = String(e.data.title || ''), file;
-    try { var b = atob(data.split(',')[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); file = new File([u], name, {type: 'application/pdf'}); } catch(x){ return reply('fail'); }
-    var can = false; try { can = !!(navigator.share && navigator.canShare && navigator.canShare({files: [file]})); } catch(x){}
-    if (!can) { try { saveData(data, name); } catch(x){} return reply('saved'); }
-    /* 파일 이름이 한글이면 공유를 거절하는 휴대폰이 있어서, 실패하면 영문 이름으로 한 번 더 시도 */
-    var f2 = new File([file], 'absence' + name.replace(/[^0-9A-Za-z.-]+/g, '_').replace(/^_*/, '_'), {type: 'application/pdf'});
+    var clean = function(n, d){ return String(n || d).replace(/[\\\/]/g, ' ').slice(0, 100); };
+    var name = clean(e.data.name, '파일.pdf'), title = String(e.data.title || ''), pdf, img = null;
+    try { pdf = dataFile(data, name, 'application/pdf'); } catch(x){ return reply('fail'); }
+    try { if (/^data:image\/jpeg;base64,/.test(String(e.data.img || ''))) img = dataFile(e.data.img, clean(e.data.imgName, '파일.jpg'), 'image/jpeg'); } catch(x){ img = null; }
+    var file = pickShare(pdf, img);
+    if (!file) { try { saveData(data, name); } catch(x){} return reply('saved'); }
+    var isImg = file === img;
     var go = function(fromBtn){
-      var ok = function(){ hideShareBox(); reply('ok'); };
+      var ok = function(){ hideShareBox(); reply(isImg ? 'okimg' : 'ok'); };
       var bad = function(err){
         if (err && err.name === 'AbortError') { hideShareBox(); return reply('cancel'); }
-        if (!fromBtn) { showShareBox(go, name); return reply('tap'); }
+        if (!fromBtn) { showShareBox(go, file.name); return reply('tap'); }
         hideShareBox(); try { saveData(data, name); } catch(x){} reply('saved:' + String(err && err.name || ''));
       };
-      navigator.share({files: [file], title: title}).then(ok, function(err){
-        if (err && err.name === 'AbortError') return bad(err);
-        var p; try { p = navigator.share({files: [f2]}); } catch(x){ return bad(x); }
-        p.then(ok, bad);
+      var p; try { p = navigator.share(isImg ? {files: [file]} : {files: [file], title: title}); } catch(x){ return bad(x); }
+      p.then(ok, function(err){
+        /* PDF가 거절되면 사진으로 한 번 더 */
+        if (err && err.name !== 'AbortError' && !isImg && canShareFile(img)) {
+          file = img; isImg = true;
+          var p2; try { p2 = navigator.share({files: [img]}); } catch(x){ return bad(x); }
+          return p2.then(ok, bad);
+        }
+        bad(err);
       });
     };
     /* 앱에서 누른 뒤 시간이 지났거나(아이폰 등) 바로 공유 창을 못 띄우면, 이 화면 아래에 '보내기' 버튼을 한 번 더 보여 줌 */
     var act = navigator.userActivation;
-    if (act && !act.isActive) { showShareBox(go, name); return reply('tap'); }
+    if (act && !act.isActive) { showShareBox(go, file.name); return reply('tap'); }
     go(false);
   }
   function openEmbedded(){

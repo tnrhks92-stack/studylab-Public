@@ -38,33 +38,37 @@
   function $(id){ return document.getElementById(id); }
   function show(m){ var p = $('msg'); p.innerHTML = m; p.hidden = false; }
   function canShare(f){ try { return !!(navigator.share && navigator.canShare && navigator.canShare({files: [f]})); } catch(e){ return false; } }
+  var isImg = false, pdfData = '', pdfName = '';
+  function dataFile(data, name, type){ var b = atob(String(data).split(',')[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new File([u], name, {type: type}); }
   window.addEventListener('message', function(e){
     if (!/\.googleusercontent\.com$/.test(e.origin) || !e.data || e.data.studylab !== 'sharefile') return;
     try { e.source.postMessage({studylab: 'sharegot'}, e.origin); } catch(x){}
     if (file) return;
     var d = String(e.data.data || '');
     if (!/^data:application\/pdf;base64,/.test(d)) return;
-    var name = String(e.data.name || '파일.pdf').replace(/[\\\/]/g, ' ').slice(0, 100);
-    try {
-      var b = atob(d.split(',')[1]), u = new Uint8Array(b.length);
-      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
-      file = new File([u], name, {type: 'application/pdf'});
-      url = URL.createObjectURL(file);
-    } catch(x){ show('파일을 읽지 못했어요. 앱으로 돌아가 다시 눌러 주세요.'); return; }
+    var clean = function(n, f){ return String(n || f).replace(/[\\\/]/g, ' ').slice(0, 100); };
+    var pdf, img = null;
+    pdfName = clean(e.data.name, '파일.pdf'); pdfData = d;
+    try { pdf = dataFile(d, pdfName, 'application/pdf'); url = URL.createObjectURL(pdf); } catch(x){ show('파일을 읽지 못했어요. 앱으로 돌아가 다시 눌러 주세요.'); return; }
+    try { if (/^data:image\/jpeg;base64,/.test(String(e.data.img || ''))) img = dataFile(e.data.img, clean(e.data.imgName, '파일.jpg'), 'image/jpeg'); } catch(x){ img = null; }
+    /* 보통은 PDF, 삼성 인터넷처럼 PDF 공유가 안 되는 브라우저는 같은 모양의 사진(JPG) */
+    var order = /SamsungBrowser/i.test(navigator.userAgent) ? [img, pdf] : [pdf, img];
+    file = null;
+    for (var i = 0; i < order.length; i++) if (order[i] && canShare(order[i])) { file = order[i]; break; }
+    isImg = !!file && file === img;
     $('title').textContent = String(e.data.title || '파일이 준비됐어요');
-    $('name').textContent = name;
-    $('save').href = url; $('save').download = name; $('save').hidden = false;
-    if (canShare(file)) {
+    $('name').textContent = pdfName;
+    $('save').href = url; $('save').download = pdfName; $('save').hidden = false;
+    if (file) {
       $('share').hidden = false;
-      show('<b>카카오톡으로 보내기</b> → 카카오톡 → <b>나와의 채팅</b>을 고르면 컴퓨터 카카오톡에서 바로 열어 인쇄할 수 있어요.');
+      show('<b>카카오톡으로 보내기</b> → 카카오톡 → <b>나와의 채팅</b>을 고르면 컴퓨터 카카오톡에서 바로 열어 인쇄할 수 있어요.' + (isImg ? '<br>이 브라우저는 PDF를 공유할 수 없어서 <b>같은 모양의 사진(A4)</b>으로 보내요.' : ''));
     } else {
+      file = pdf;
       var ua = navigator.userAgent;
       if (/KAKAOTALK|NAVER\(inapp|; wv\)|FBAN|Instagram|Line\//i.test(ua)) show('지금 창은 카카오톡 등 <b>다른 앱 안의 브라우저</b>라서 공유 창이 열리지 않아요.<br>아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요. 크롬이나 사파리에서 앱을 열면 바로 보낼 수 있어요.');
       else show('이 기기(브라우저)에서는 공유 창이 열리지 않아요.<br>아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.');
     }
   });
-  /* 파일 이름이 한글이면 공유를 거절하는 휴대폰이 있어서, 실패하면 영문 이름으로 한 번 더 시도 */
-  function asciiFile(f){ var n = 'absence' + f.name.replace(/[^0-9A-Za-z.-]+/g, '_').replace(/^_*/, '_'); if (!/\.pdf$/i.test(n)) n += '.pdf'; return new File([f], n, {type: 'application/pdf'}); }
   $('share').addEventListener('click', function(){
     if (!file) return;
     var done = function(){ show('보냈어요! 이 창은 닫아도 돼요.'); };
@@ -72,12 +76,8 @@
       if (err && err.name === 'AbortError') return;
       show('공유 창을 열지 못했어요. 아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.<br><small style="color:#aaa">(' + String(err && err.name || '') + ': ' + String(err && err.message || '').replace(/[<>&]/g, '') + ')</small>');
     };
-    navigator.share({files: [file], title: $('title').textContent}).then(done, function(err){
-      if (err && err.name === 'AbortError') return;
-      var f2 = asciiFile(file);
-      var p; try { p = navigator.share({files: [f2]}); } catch(x){ return fail(x); }
-      p.then(done, fail);
-    });
+    var p; try { p = navigator.share(isImg ? {files: [file]} : {files: [file], title: $('title').textContent}); } catch(x){ return fail(x); }
+    p.then(done, fail);
   });
   $('close').addEventListener('click', function(){ window.close(); setTimeout(function(){ show('창이 닫히지 않으면 이 탭을 직접 닫고 앱으로 돌아가 주세요.'); }, 300); });
   setTimeout(function(){ if (!file) show('파일이 오지 않았어요. 이 창을 닫고 앱에서 <b>카카오톡으로 보내기</b>를 다시 눌러 주세요.'); }, 15000);
