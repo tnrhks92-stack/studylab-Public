@@ -569,11 +569,19 @@
     try { var b = atob(data.split(',')[1]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); file = new File([u], name, {type: 'application/pdf'}); } catch(x){ return reply('fail'); }
     var can = false; try { can = !!(navigator.share && navigator.canShare && navigator.canShare({files: [file]})); } catch(x){}
     if (!can) { try { saveData(data, name); } catch(x){} return reply('saved'); }
+    /* 파일 이름이 한글이면 공유를 거절하는 휴대폰이 있어서, 실패하면 영문 이름으로 한 번 더 시도 */
+    var f2 = new File([file], 'absence' + name.replace(/[^0-9A-Za-z.-]+/g, '_').replace(/^_*/, '_'), {type: 'application/pdf'});
     var go = function(fromBtn){
-      navigator.share({files: [file], title: title}).then(function(){ hideShareBox(); reply('ok'); }, function(err){
+      var ok = function(){ hideShareBox(); reply('ok'); };
+      var bad = function(err){
         if (err && err.name === 'AbortError') { hideShareBox(); return reply('cancel'); }
         if (!fromBtn) { showShareBox(go, name); return reply('tap'); }
-        hideShareBox(); try { saveData(data, name); } catch(x){} reply('saved');
+        hideShareBox(); try { saveData(data, name); } catch(x){} reply('saved:' + String(err && err.name || ''));
+      };
+      navigator.share({files: [file], title: title}).then(ok, function(err){
+        if (err && err.name === 'AbortError') return bad(err);
+        var p; try { p = navigator.share({files: [f2]}); } catch(x){ return bad(x); }
+        p.then(ok, bad);
       });
     };
     /* 앱에서 누른 뒤 시간이 지났거나(아이폰 등) 바로 공유 창을 못 띄우면, 이 화면 아래에 '보내기' 버튼을 한 번 더 보여 줌 */

@@ -63,13 +63,20 @@
       else show('이 기기(브라우저)에서는 공유 창이 열리지 않아요.<br>아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.');
     }
   });
+  /* 파일 이름이 한글이면 공유를 거절하는 휴대폰이 있어서, 실패하면 영문 이름으로 한 번 더 시도 */
+  function asciiFile(f){ var n = 'absence' + f.name.replace(/[^0-9A-Za-z.-]+/g, '_').replace(/^_*/, '_'); if (!/\.pdf$/i.test(n)) n += '.pdf'; return new File([f], n, {type: 'application/pdf'}); }
   $('share').addEventListener('click', function(){
     if (!file) return;
-    navigator.share({files: [file], title: $('title').textContent}).then(function(){
-      show('보냈어요! 이 창은 닫아도 돼요.');
-    }, function(err){
+    var done = function(){ show('보냈어요! 이 창은 닫아도 돼요.'); };
+    var fail = function(err){
       if (err && err.name === 'AbortError') return;
-      show('공유 창을 열지 못했어요. 아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.');
+      show('공유 창을 열지 못했어요. 아래 <b>PDF로 저장</b>을 누른 뒤 카카오톡에서 <b>파일 보내기</b>로 보내 주세요.<br><small style="color:#aaa">(' + String(err && err.name || '') + ': ' + String(err && err.message || '').replace(/[<>&]/g, '') + ')</small>');
+    };
+    navigator.share({files: [file], title: $('title').textContent}).then(done, function(err){
+      if (err && err.name === 'AbortError') return;
+      var f2 = asciiFile(file);
+      var p; try { p = navigator.share({files: [f2]}); } catch(x){ return fail(x); }
+      p.then(done, fail);
     });
   });
   $('close').addEventListener('click', function(){ window.close(); setTimeout(function(){ show('창이 닫히지 않으면 이 탭을 직접 닫고 앱으로 돌아가 주세요.'); }, 300); });
